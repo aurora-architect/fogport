@@ -62,8 +62,46 @@ function boot(){
  // Open-front warehouse and recessed strip lighting.
  block(-13,2.1,16,11,4.2,.4,'#47565b',{solid:true});block(-18.5,2.1,12,.35,4.2,8,'#47565b',{solid:true});
  block(-13,4.25,12,11.4,.4,9,'#5a6768');block(-8,2.1,9,.3,4.2,.3,'#495659',{solid:true});
- block(-13,4,12,5,.1,.2,'#ffbd70',{glow:true});
- const lamp=new B.PointLight('仓库灯',new V(-13,3.5,12),scene);lamp.diffuse=C.FromHexString('#ffaa56');lamp.intensity=6;lamp.range=10;
+ // A hooded work light illuminates the radio case beside the open loading bay.
+ const fixture=new V(-13.7,3.85,11), landing=new V(-11.7,.04,12.1);
+ block(fixture.x,4.01,fixture.z,1.2,.26,.64,'#38484a');
+ block(fixture.x,fixture.y,fixture.z,.95,.08,.48,'#ffbc73',{glow:true});
+ const axis=fixture.subtract(landing), length=axis.length();
+ axis.normalize();
+ const workLight=new B.SpotLight('货箱照明',fixture,axis.scale(-1),Math.PI/3.2,3,scene);
+ workLight.diffuse=C.FromHexString('#ffbf81');workLight.intensity=13;workLight.range=9;
+
+ // One camera-facing sheet represents illuminated mist; the real spotlight lights surfaces.
+ const haze=B.MeshBuilder.CreatePlane('仓库灯雾',{width:4.4,height:length},scene);
+ haze.position.copyFrom(fixture.add(landing).scale(.5));haze.isPickable=false;
+ const veil=new B.DynamicTexture('光束衰减',{width:128,height:128},scene,false);
+ veil.hasAlpha=true;
+ const brush=veil.getContext(), mist=brush.createImageData(128,128);
+ for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+  const t=y/127, span=.18+.78*t, radial=Math.abs(x/63.5-1)/span;
+  const density=Math.max(0,1-radial*radial);
+  const fade=Math.min(1,t*14,(1-t)*10);
+  mist.data.set([255,189,118,Math.round(67*density*density*fade*(1-.58*t))],4*(128*y+x));
+ }
+ brush.putImageData(mist,0,0);veil.update();
+ const hazeMaterial=new B.StandardMaterial('暖灯薄雾',scene);
+ hazeMaterial.disableLighting=true;hazeMaterial.backFaceCulling=false;
+ hazeMaterial.emissiveColor=C.White();hazeMaterial.diffuseTexture=veil;
+ hazeMaterial.useAlphaFromDiffuseTexture=true;hazeMaterial.alphaMode=B.Engine.ALPHA_ADD;
+ haze.material=hazeMaterial;haze.rotationQuaternion=B.Quaternion.Identity();
+ const side=new V(),face=new V(),toEye=new V();
+ scene.onBeforeRenderObservable.add(()=>{
+  camera.position.subtractToRef(haze.position,toEye);
+  V.CrossToRef(axis,toEye,side);
+  if(side.lengthSquared()<.000001)return;
+  side.normalize();V.CrossToRef(side,axis,face);
+  B.Quaternion.RotationQuaternionFromAxisToRef(side,axis,face,haze.rotationQuaternion);
+ });
+ // Warehouse shelving leaves a clear approach to the radio crate.
+ for(const x of [-17,-14.6])for(const z of [13,14.1])
+  block(x,1.2,z,.12,2.4,.12,'#586469',{solid:true});
+ for(const y of [.45,1.45,2.35])block(-15.8,y,13.55,2.6,.12,1.28,'#536168');
+ for(const x of [-16.5,-15.45])block(x,.83,13.55,.83,.65,.8,'#927554',{solid:true});
  // Gantry cranes beyond the fence.
  for(const [x,z] of [[-14,30],[16,38],[-29,3]]){
   for(const offset of [-4,4]){
@@ -210,7 +248,7 @@ function boot(){
   if(firing)shoot();if(cool<.12){$('reticle').style.scale='1';$('reticle').style.background='white'}
   for(const g of guards){if(!g.hp)continue;g.body.position.x=g.x+Math.sin(elapsed*.75)*1.3;g.cool-=dt;
    const origin=g.body.position.add(new V(0,.47,0)),delta=pos.subtract(origin),distance=delta.length();
-   if(distance<8&&g.cool<=0){g.cool=1.4;const obstruction=scene.pickWithRay(new B.Ray(origin,delta.normalize(),distance),m=>m.isEnabled()&&m!==g.body&&m.parent!==g.body);
+   if(distance<8&&g.cool<=0){g.cool=1.4;const obstruction=scene.pickWithRay(new B.Ray(origin,delta.normalize(),distance),m=>m.isPickable&&m.isEnabled()&&m!==g.body&&m.parent!==g.body);
     if(!obstruction?.hit){hp=Math.max(0,hp-9);hurt=1}}
   }
   if(time<=0||hp<=0)return finish(false);
