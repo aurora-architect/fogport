@@ -23,8 +23,30 @@ function boot(){
   if(!dynamic){if(!staticGroups.has(mesh.material))staticGroups.set(mesh.material,[]);staticGroups.get(mesh.material).push(mesh)}
   return mesh;
  }
- block(0,-.16,-4.8,48,.3,38.4,'#576368');
- for(let z=-20;z<22;z+=4)block(0,.01,z,.14,.02,1.7,'#d3ad62');
+ const asphalt=B.MeshBuilder.CreateGround('雨后沥青',{width:48,height:38.4},scene);
+ asphalt.position.set(0,-.01,-4.8);
+ const road=new B.PBRMaterial('湿沥青',scene);
+ road.metallic=0;road.roughness=1;asphalt.material=road;
+ const size=256;
+ const roadColor=new Uint8Array(size*size*4), roughness=new Uint8Array(size*size*4);
+ for(let row=0;row<size;row++){
+  for(let col=0;col<size;col++){
+   const u=col/size,v=row/size,i=4*(row*size+col);
+   const noise=Math.sin(col*127.1+row*311.7)*43758.5453;
+   const grain=noise-Math.floor(noise);
+   const pools=.5+.25*Math.sin(23*u+2*Math.cos(17*v))+.25*Math.cos(31*v+3*Math.sin(13*u));
+   const tracks=Math.exp(-Math.pow((Math.abs(u-.52)-.035)*140,2));
+   const wet=Math.min(1,.78*pools+.30*tracks);
+   const tone=92-43*wet+16*(grain-.5);
+   roadColor.set([tone,tone+8,tone+12,255],i);
+   roughness.set([255,Math.round(215-180*wet),0,255],i);
+  }
+ }
+ const roadTexture=data=>B.RawTexture.CreateRGBATexture(data,size,size,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+ road.albedoTexture=roadTexture(roadColor);road.metallicTexture=roadTexture(roughness);
+ road.metallicTexture.gammaSpace=false;road.useRoughnessFromMetallicTextureAlpha=false;
+ road.useRoughnessFromMetallicTextureGreen=true;road.useMetallnessFromMetallicTextureBlue=true;
+ for(let z=-20;z<14;z+=4)block(0,.01,z,.14,.02,1.7,'#d3ad62');
  function container(x,z,color,y=0){
   block(x,y+1.5,z,5,3,8,color,{solid:y===0});
   for(const side of [-1,1]){
@@ -86,7 +108,42 @@ function boot(){
   const p=B.MeshBuilder.CreatePlane(text,{width,height:width/4},scene);p.position.set(x,y,z);p.material=m;
  }
  sign('EXIT  04',-2.5,.72,17.64,2.2);sign('DOCK  04',-5,4.35,-10.1,4);sign('WAREHOUSE',-13,4.23,7.45,6);
- for(const group of staticGroups.values()){const mesh=B.Mesh.MergeMeshes(group,true,true);mesh.freezeWorldMatrix()}
+ const reflectedColors=new Set(['#cfbda1','#34545c','#455357','#625f53','#52ff98','#ae7050']);
+ const reflectedMeshes=[];
+ for(const [mat,group] of staticGroups){
+  const mesh=B.Mesh.MergeMeshes(group,true,true);mesh.freezeWorldMatrix();
+  if(reflectedColors.has(mat.name.slice(0,7)))reflectedMeshes.push(mesh);
+ }
+ // An irregular alpha mask keeps both reflection modes inside the same puddle.
+ const puddle=B.MeshBuilder.CreateGround('泊位积水',{width:6.8,height:10},scene);
+ puddle.position.set(-.8,-.004,9);puddle.isPickable=false;
+ const surface=new B.StandardMaterial('水膜',scene);puddle.material=surface;
+ const stain=new B.DynamicTexture('水洼轮廓',256,scene,false);stain.hasAlpha=true;
+ const ctx=stain.getContext(),pixels=ctx.createImageData(256,256);
+ for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+  const u=(x-128)/128,v=(y-128)/128,i=(y*256+x)*4;
+  const ripple=.07*Math.sin(21*v+7*u)+.09*Math.sin(12*u-9*v);
+  const edge=Math.max(0,Math.min(1,(1-Math.hypot(u,v)+ripple)*6));
+  const glint=Math.exp(-Math.pow((u+.12+.11*Math.sin(17*v))*4.6,2)-v*v*1.8);
+  const stripe=.67+.19*Math.cos(y*.83+1.5*Math.sin(x*.17))+.14*Math.sin(y*.37+x*.05);
+  pixels.data.set([28+16*glint,49+65*glint*stripe,55+46*glint*stripe,196*edge],i);
+ }
+ ctx.putImageData(pixels,0,0);stain.update();
+ surface.diffuseTexture=stain;surface.useAlphaFromDiffuseTexture=true;surface.specularColor=new C(.17,.23,.24);
+ surface.emissiveColor=new C(.12,.16,.14);
+ const selector=$('reflections');
+ selector.value=touch?'low':'high';
+ try{const saved=localStorage.getItem('fogport.reflections');if(saved==='high'||saved==='low')selector.value=saved}catch{}
+ let mirror;
+ function applyReflection(){
+  if(selector.value==='high'){
+   mirror=new B.MirrorTexture('泊位平面倒影',256,scene,false);
+   mirror.mirrorPlane=new B.Plane(0,-1,0,puddle.position.y);
+   mirror.renderList=reflectedMeshes;mirror.level=.65;surface.reflectionTexture=mirror;
+  }else if(mirror){surface.reflectionTexture=null;mirror.dispose();mirror=null}
+ }
+ selector.onchange=()=>{applyReflection();try{localStorage.setItem('fogport.reflections',selector.value)}catch{}};
+ applyReflection();
  const crates=[[0,-12,'电芯',65],[-12,12,'电台',220],[14,0,'镜片',120]].map(([x,z,name,value])=>{
   const mesh=block(x,.57,z,1.35,1.14,1,'#ce9147',{dynamic:true,solid:true});
   const band=block(0,.26,0,1.39,.14,1.04,'#ffd284',{dynamic:true});band.parent=mesh;
