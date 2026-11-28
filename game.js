@@ -27,6 +27,48 @@ function boot(){
  asphalt.position.set(0,-.01,-4.8);
  const road=new B.PBRMaterial('湿沥青',scene);
  road.metallic=0;road.roughness=1;asphalt.material=road;
+ // Deterministic, seamless low-frequency noise for weather and paint wear.
+ function hash(x,y){
+  let n=Math.imul(x,374761393)+Math.imul(y,668265263);
+  n=Math.imul(n^(n>>>13),1274126177);
+  return ((n^(n>>>16))>>>0)/4294967296;
+ }
+ function noise(x,y){
+  const ix=Math.floor(x),iy=Math.floor(y);
+  let u=x-ix,v=y-iy;u=u*u*(3-2*u);v=v*v*(3-2*v);
+  return (hash(ix,iy)*(1-u)+hash(ix+1,iy)*u)*(1-v)
+       +(hash(ix,iy+1)*(1-u)+hash(ix+1,iy+1)*u)*v;
+ }
+ // The sky is generated once. Sampling in direction space hides the panorama seam.
+ const cloudTex=new B.DynamicTexture('港湾云层',{width:512,height:192},scene,false);
+ const cloudCtx=cloudTex.getContext(), skyPixels=cloudCtx.createImageData(512,192);
+ for(let y=0;y<192;y++)for(let x=0;x<512;x++){
+  const az=x/512*2*Math.PI, elevation=(.5-y/191)*Math.PI;
+  const h=Math.abs(Math.sin(elevation)), range=1/(.26+h);
+  const px=Math.cos(az)*range,py=Math.sin(az)*range;
+  const cloud=.55*noise(px,py)+.3*noise(px*2.3,py*2.3)+.15*noise(px*6,py*6);
+  const breakLight=Math.pow(1-cloud,3)*Math.exp(-2*h);
+  const band=Math.exp(-7*h),v=cloud*25;
+  skyPixels.data.set([31+band*46+breakLight*130-v,50+band*39+breakLight*92-v,64+band*29+breakLight*64-v,255],4*(y*512+x));
+ }
+ cloudCtx.putImageData(skyPixels,0,0);cloudTex.update();
+ const dome=B.MeshBuilder.CreateSphere('风暴天幕',{diameter:300,segments:24,sideOrientation:B.Mesh.BACKSIDE},scene);
+ const skyMat=new B.StandardMaterial('暮色',scene);skyMat.disableLighting=true;skyMat.emissiveTexture=cloudTex;
+ dome.material=skyMat;dome.infiniteDistance=true;dome.applyFog=false;dome.isPickable=false;
+ const paint=new B.DynamicTexture('波纹钢板',{width:512,height:256},scene,true);
+ const pc=paint.getContext(), plate=pc.createImageData(512,256);
+ for(let y=0;y<256;y++)for(let x=0;x<512;x++){
+  const rib=Math.cos(x*Math.PI/10),edge=Math.min(x,y,511-x,255-y);
+  const oxidation=noise(x*.035,y*.055)+.27*noise(x*.23,y*.23)+.28*Math.exp(-edge/13);
+  const grime=noise(x*.22,y*.012)*28+noise(x*.024,y*.014)*20;
+  const base=213+rib*23-grime+hash(x,y)*14;
+  const rust=Math.max(0,Math.min(1,(oxidation-.89)*4));
+  plate.data.set([base*(1-.20*rust),base*(1-.50*rust),base*(1-.66*rust),255],4*(y*512+x));
+ }
+ pc.putImageData(plate,0,0);pc.fillStyle='#cbc8aa';pc.font='bold 21px monospace';pc.fillText('FG  /  04',25,48);
+ pc.font='11px monospace';pc.fillText('EAST TERMINAL',25,66);
+ pc.fillStyle='#32393a';pc.fillRect(411,184,72,35);pc.fillStyle='#c9bc96';pc.fillRect(414,187,66,2);
+ pc.font='10px monospace';pc.fillText('MAX  30 T',418,204);paint.update();
  const size=256;
  const roadColor=new Uint8Array(size*size*4), roughness=new Uint8Array(size*size*4);
  for(let row=0;row<size;row++){
@@ -48,13 +90,17 @@ function boot(){
  road.useRoughnessFromMetallicTextureGreen=true;road.useMetallnessFromMetallicTextureBlue=true;
  for(let z=-20;z<14;z+=4)block(0,.01,z,.14,.02,1.7,'#d3ad62');
  function container(x,z,color,y=0){
-  block(x,y+1.5,z,5,3,8,color,{solid:y===0});
+  const shell=block(x,y+1.5,z,5,3,8,color,{solid:y===0,dynamic:true});
+  const steel=shell.material.clone('压型钢板 '+color);
+  staticGroups.set(steel,[shell]);shell.material=steel;
+  shell.material.diffuseTexture=paint;shell.material.specularColor=new C(.17,.21,.22);
+  shell.material.specularPower=52;
   for(const side of [-1,1]){
    for(let i=-3.7;i<4;i+=.48)block(x+side*2.51,y+1.5,z+i,.11,2.76,.13,color);
    block(x+side*1.2,y+1.5,z-4.03,.09,2.85,.1,'#82908c');
    block(x+side*2.4,y+1.5,z-4.04,.13,2.9,.13,'#424e50');
   }
-  block(x,y+2.45,z-4.06,1.25,.28,.08,'#e2d3ad');
+
  }
  container(-5,-6,'#98583f');container(-5,-6,'#52767b',3);container(7,-5,'#456773');container(-9,6,'#607973');container(11,8,'#ae7050');
  for(const x of [-20,20])block(x,1.55,0,.4,3.1,42,'#53696b',{solid:true});
@@ -108,6 +154,10 @@ function boot(){
    block(x+offset,6,z,.75,12,.85,'#875f4e');
    block(x+offset,9,z+4,.45,7,.45,'#936d52').rotation.x=.8;
   }
+  for(let j=-3;j<=3;j+=2){
+   block(x+j,11.65,z+3,.16,2.1,.16,'#795a4a').rotation.z=.82;
+  }
+  block(x+4,12.75,z,.22,.25,.22,'#f18c57',{glow:true});
   block(x,12,z,11,1.1,1.2,'#a57654');block(x,12,z+4,.85,.85,16,'#a57654');block(x,9,z+10,.07,5,.07,'#58676a');block(x,6.4,z+10,2,.3,.3,'#62696a');
  }
  const quayEdge=14.4, deckStart=17.5, exit=new V(3,0,18.8);
@@ -182,9 +232,26 @@ function boot(){
  }
  selector.onchange=()=>{applyReflection();try{localStorage.setItem('fogport.reflections',selector.value)}catch{}};
  applyReflection();
+ // Soft contact shadows anchor raised objects on the wet concrete.
+ const shadeMap=new B.DynamicTexture('接触阴影',64,scene,false);
+ const sc=shadeMap.getContext(),blur=sc.createRadialGradient(32,32,4,32,32,31);
+ blur.addColorStop(0,'rgba(7,14,17,.78)');blur.addColorStop(.62,'rgba(7,14,17,.46)');blur.addColorStop(1,'rgba(7,14,17,0)');
+ sc.fillStyle=blur;sc.fillRect(0,0,64,64);shadeMap.hasAlpha=true;shadeMap.update();
+ const shade=new B.StandardMaterial('地面遮蔽',scene);shade.diffuseTexture=shadeMap;shade.useAlphaFromDiffuseTexture=true;shade.disableLighting=true;
+ function contact(x,z,w,d){
+  const patch=B.MeshBuilder.CreateGround('遮蔽',{width:w,height:d},scene);
+  patch.position.set(x,-.007,z);patch.material=shade;patch.isPickable=false;
+ }
+ for(const [x,z] of [[-5,-6],[7,-5],[-9,6],[11,8]])contact(x,z,9,12);
  const crates=[[0,-12,'电芯',65],[-12,12,'电台',220],[14,0,'镜片',120]].map(([x,z,name,value])=>{
   const mesh=block(x,.57,z,1.35,1.14,1,'#ce9147',{dynamic:true,solid:true});
   const band=block(0,.26,0,1.39,.14,1.04,'#ffd284',{dynamic:true});band.parent=mesh;
+  contact(x,z,2.5,2.1);
+  for(const dx of [-.55,.55]){
+   const strap=block(dx,0,0,.065,1.16,1.02,'#435053',{dynamic:true});
+   strap.parent=mesh;strap.isPickable=false;
+  }
+  const seal=block(0,.16,-.515,.38,.14,.025,'#ece0bb',{dynamic:true});seal.parent=mesh;seal.isPickable=false;
   return{mesh,band,name,value,taken:false};
  });
  const guards=[[4,5],[-13,5]].map(([x,z])=>{
@@ -193,6 +260,25 @@ function boot(){
   const visor=block(0,.92,-.285,.48,.11,.04,'#ff865c',{dynamic:true,glow:true});visor.parent=body;
   return{body,head,visor,x,z,hp:3,cool:1};
  });
+ // Local first-person equipment, excluded from all world interaction rays.
+ const rig=new B.TransformNode('手持装备',scene);rig.parent=camera;rig.setEnabled(false);
+ rig.position.set(.155,-.145,.34);rig.rotation.y=-.065;
+ function part(x,y,z,w,h,d,color){
+  const m=block(x,y,z,w,h,d,color,{dynamic:true});m.parent=rig;m.isPickable=false;
+  m.renderingGroupId=1;return m;
+ }
+ part(0,0,0,.098,.085,.29,'#334145');
+ part(0,.042,.035,.078,.011,.24,'#55626a');
+ part(0,-.006,.19,.074,.068,.18,'#526063');
+ part(0,-.007,.30,.045,.045,.11,'#26373a');
+ part(.051,-.003,.036,.005,.027,.076,'#cda55c');
+ for(let j=0;j<6;j++)part(0,.04,.13+j*.021,.077,.009,.009,'#263537');
+ for(const x of [-.027,.027])part(x,.06,.055,.009,.046,.012,'#35464a');
+ part(0,.085,.055,.064,.008,.012,'#536567');
+ part(-.047,-.075,.102,.08,.075,.12,'#5c5a4e').rotation.z=-.42;
+ part(.024,-.08,-.051,.093,.10,.12,'#414842').rotation.z=.22;
+ const flash=part(0,-.007,.375,.026,.03,.065,'#ffe49a');
+ flash.material=material('#ffcd75',true);flash.setEnabled(false);
  let savings=0;try{savings=Number(localStorage.getItem('fogport.credits'))||0}catch{}
  let active=false,hp=100,bag=0,time=105,hold=0,elapsed=0,cool=0,msg='',msgTime=0,hurt=0;
  const keys=new Set(),walk={x:0,y:0};let stick=null,look=null,lastX=0,lastY=0,firing=false;
@@ -212,7 +298,7 @@ function boot(){
    }catch{volume=null}
   }
   audio?.resume().catch(()=>{});motorVolume(0);
-  clear();active=true;hp=100;bag=0;time=105;hold=elapsed=cool=hurt=0;msgTime=0;
+  clear();rig.setEnabled(true);flash.setEnabled(false);active=true;hp=100;bag=0;time=105;hold=elapsed=cool=hurt=0;msgTime=0;
   camera.position.set(0,1.65,-17);camera.rotation.set(.07,0,0);
   for(const c of crates){c.taken=false;c.band.setEnabled(true);c.mesh.material=material('#ce9147')}
   for(const g of guards){g.body.setEnabled(true);g.hp=3;g.cool=1.25}
@@ -220,7 +306,7 @@ function boot(){
   if(!touch)canvas.requestPointerLock?.()?.catch?.(()=>{});
  }
  function finish(win){
-  active=false;motorVolume(0);clear();if(document.pointerLockElement)document.exitPointerLock();
+  active=false;rig.setEnabled(false);motorVolume(0);clear();if(document.pointerLockElement)document.exitPointerLock();
   let note='';if(win){savings+=bag;try{localStorage.setItem('fogport.credits',savings)}catch{note='（余额仅在本页保留）'}}
   $('title').textContent=win?'成功撤离':'行动失败';$('brief').textContent=win?(bag?'带出'+crates.filter(c=>c.taken).map(c=>c.name+'（'+c.value+'）').join('、')+'，合计 '+bag:'本次空载返航')+note:'本局物资遗失。';
   bank();$('start').textContent='再次入港 →';$('panel').hidden=false;$('game').hidden=true;$('hurt').style.opacity=0;
@@ -245,7 +331,12 @@ function boot(){
   const x=pos.x+(a*Math.cos(yaw)+b*Math.sin(yaw))*step,z=pos.z+(b*Math.cos(yaw)-a*Math.sin(yaw))*step;
   if(free(x,pos.z))pos.x=x;if(free(pos.x,z))pos.z=z;
   pos.y=1.65+.25*Math.max(0,Math.min(1,(pos.z-quayEdge)/(deckStart-quayEdge)));
-  if(firing)shoot();if(cool<.12){$('reticle').style.scale='1';$('reticle').style.background='white'}
+  if(firing)shoot();
+  const kick=Math.max(0,cool-.13)/.09;
+  rig.position.z=.34-.032*kick;
+  rig.position.y=-.145+Math.min(1,Math.hypot(a,b))*.003*Math.sin(elapsed*9);
+  rig.rotation.x=-.055*kick;flash.setEnabled(cool>.17);
+  if(cool<.12){$('reticle').style.scale='1';$('reticle').style.background='white'}
   for(const g of guards){if(!g.hp)continue;g.body.position.x=g.x+Math.sin(elapsed*.75)*1.3;g.cool-=dt;
    const origin=g.body.position.add(new V(0,.47,0)),delta=pos.subtract(origin),distance=delta.length();
    if(distance<8&&g.cool<=0){g.cool=1.4;const obstruction=scene.pickWithRay(new B.Ray(origin,delta.normalize(),distance),m=>m.isPickable&&m.isEnabled()&&m!==g.body&&m.parent!==g.body);
