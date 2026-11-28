@@ -9,8 +9,8 @@ function boot(){
  const scene=new B.Scene(engine), camera=new B.FreeCamera('视野',new V(0,1.65,-16),scene);
  camera.minZ=.07;camera.fov=1.1;
  scene.clearColor=new B.Color4(.18,.26,.31,1);scene.fogMode=B.Scene.FOGMODE_EXP2;scene.fogDensity=.020;scene.fogColor=new C(.18,.26,.31);
- const sky=new B.HemisphericLight('天光',new V(-.4,1,-.3),scene);sky.intensity=.88;sky.groundColor=C.FromHexString('#786e64');
- const sun=new B.DirectionalLight('斜阳',new V(.4,-1,.4),scene);sun.diffuse=C.FromHexString('#ffdbaf');sun.intensity=.8;
+ const sky=new B.HemisphericLight('天光',new V(-.4,1,-.3),scene);sky.intensity=.61;sky.groundColor=C.FromHexString('#786e64');
+ const sun=new B.DirectionalLight('斜阳',new V(.85,-.65,-.28),scene);sun.diffuse=C.FromHexString('#ffdbaf');sun.intensity=1.12;sun.position.set(-32,26,10);
  const materials=new Map(),staticGroups=new Map(), solids=[];
  function material(color,lit=false){
   const key=color+lit;if(materials.has(key))return materials.get(key);
@@ -39,22 +39,16 @@ function boot(){
   return (hash(ix,iy)*(1-u)+hash(ix+1,iy)*u)*(1-v)
        +(hash(ix,iy+1)*(1-u)+hash(ix+1,iy+1)*u)*v;
  }
- // The sky is generated once. Sampling in direction space hides the panorama seam.
- const cloudTex=new B.DynamicTexture('港湾云层',{width:512,height:192},scene,false);
- const cloudCtx=cloudTex.getContext(), skyPixels=cloudCtx.createImageData(512,192);
- for(let y=0;y<192;y++)for(let x=0;x<512;x++){
-  const az=x/512*2*Math.PI, elevation=(.5-y/191)*Math.PI;
-  const h=Math.abs(Math.sin(elevation)), range=1/(.26+h);
-  const px=Math.cos(az)*range,py=Math.sin(az)*range;
-  const cloud=.55*noise(px,py)+.3*noise(px*2.3,py*2.3)+.15*noise(px*6,py*6);
-  const breakLight=Math.pow(1-cloud,3)*Math.exp(-2*h);
-  const band=Math.exp(-7*h),v=cloud*25;
-  skyPixels.data.set([31+band*46+breakLight*130-v,50+band*39+breakLight*92-v,64+band*29+breakLight*64-v,255],4*(y*512+x));
+ function detailTexture(uri,tileX=1,tileY=1){
+  const t=new B.Texture(uri,scene);t.uScale=tileX;t.vScale=tileY;t.anisotropicFilteringLevel=4;return t;
  }
- cloudCtx.putImageData(skyPixels,0,0);cloudTex.update();
- const dome=B.MeshBuilder.CreateSphere('风暴天幕',{diameter:300,segments:24,sideOrientation:B.Mesh.BACKSIDE},scene);
- const skyMat=new B.StandardMaterial('暮色',scene);skyMat.disableLighting=true;skyMat.emissiveTexture=cloudTex;
+ const panorama=detailTexture(portSurfaces.sky);panorama.vScale=-1;
+ const dome=B.MeshBuilder.CreateSphere('港湾天幕',{diameter:300,segments:48,sideOrientation:B.Mesh.BACKSIDE},scene);
+ const skyMat=new B.StandardMaterial('暮色',scene);skyMat.disableLighting=true;skyMat.emissiveTexture=panorama;
  dome.material=skyMat;dome.infiniteDistance=true;dome.applyFog=false;dome.isPickable=false;
+ const environment=new B.EquiRectangularCubeTexture(portSurfaces.sky,scene,64);
+ scene.environmentTexture=environment;scene.environmentIntensity=.72;
+ const metalGrain=detailTexture(portSurfaces.metal);
  const paint=new B.DynamicTexture('波纹钢板',{width:512,height:256},scene,true);
  const pc=paint.getContext(), plate=pc.createImageData(512,256);
  for(let y=0;y<256;y++)for(let x=0;x<512;x++){
@@ -70,22 +64,21 @@ function boot(){
  pc.fillStyle='#32393a';pc.fillRect(411,184,72,35);pc.fillStyle='#c9bc96';pc.fillRect(414,187,66,2);
  pc.font='10px monospace';pc.fillText('MAX  30 T',418,204);paint.update();
  const size=256;
- const roadColor=new Uint8Array(size*size*4), roughness=new Uint8Array(size*size*4);
+ const roughness=new Uint8Array(size*size*4);
  for(let row=0;row<size;row++){
   for(let col=0;col<size;col++){
    const u=col/size,v=row/size,i=4*(row*size+col);
-   const noise=Math.sin(col*127.1+row*311.7)*43758.5453;
-   const grain=noise-Math.floor(noise);
    const pools=.5+.25*Math.sin(23*u+2*Math.cos(17*v))+.25*Math.cos(31*v+3*Math.sin(13*u));
    const tracks=Math.exp(-Math.pow((Math.abs(u-.52)-.035)*140,2));
    const wet=Math.min(1,.78*pools+.30*tracks);
-   const tone=92-43*wet+16*(grain-.5);
-   roadColor.set([tone,tone+8,tone+12,255],i);
    roughness.set([255,Math.round(215-180*wet),0,255],i);
   }
  }
  const roadTexture=data=>B.RawTexture.CreateRGBATexture(data,size,size,scene,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
- road.albedoTexture=roadTexture(roadColor);road.metallicTexture=roadTexture(roughness);
+ road.albedoTexture=detailTexture(portSurfaces.asphalt,12,9.6);
+ road.albedoColor=new C(.60,.68,.73);
+ road.bumpTexture=detailTexture(portSurfaces.asphaltNormal,12,9.6);
+ road.bumpTexture.gammaSpace=false;road.bumpTexture.level=.35;road.metallicTexture=roadTexture(roughness);
  road.metallicTexture.gammaSpace=false;road.useRoughnessFromMetallicTextureAlpha=false;
  road.useRoughnessFromMetallicTextureGreen=true;road.useMetallnessFromMetallicTextureBlue=true;
  for(let z=-20;z<14;z+=4)block(0,.01,z,.14,.02,1.7,'#d3ad62');
@@ -95,7 +88,16 @@ function boot(){
   staticGroups.set(steel,[shell]);shell.material=steel;
   shell.material.diffuseTexture=paint;shell.material.specularColor=new C(.17,.21,.22);
   shell.material.specularPower=52;
+  block(x,y+1.5,z-4.025,.055,2.83,.04,'#303c40');
+  for(const edgeY of [.12,2.88])block(x,y+edgeY,z-4.045,4.97,.15,.09,color);
   for(const side of [-1,1]){
+   for(const rodX of [.54,1.78]){
+    const X=x+side*rodX;
+    block(X,y+1.49,z-4.10,.064,2.68,.07,'#8f9290');
+    for(const H of [.34,1.61,2.62])block(X,y+H,z-4.14,.145,.096,.073,'#535d61');
+    block(X+side*.14,y+.94,z-4.17,.36,.052,.07,'#999990').rotation.z=side*.08;
+   }
+   for(const H of [.42,1.46,2.54])block(x+side*2.26,y+H,z-4.10,.31,.105,.09,'#687171');
    for(let i=-3.7;i<4;i+=.48)block(x+side*2.51,y+1.5,z+i,.11,2.76,.13,color);
    block(x+side*1.2,y+1.5,z-4.03,.09,2.85,.1,'#82908c');
    block(x+side*2.4,y+1.5,z-4.04,.13,2.9,.13,'#424e50');
@@ -160,6 +162,26 @@ function boot(){
   block(x,1.2,z,.12,2.4,.12,'#586469',{solid:true});
  for(const y of [.45,1.45,2.35])block(-15.8,y,13.55,2.6,.12,1.28,'#536168');
  for(const x of [-16.5,-15.45])block(x,.83,13.55,.83,.65,.8,'#927554',{solid:true});
+ const glowMat=new B.StandardMaterial('潮空气灯晕',scene);
+ const halo=new B.DynamicTexture('灯晕衰减',128,scene,false),hc=halo.getContext();
+ const grad=hc.createRadialGradient(64,64,0,64,64,64);
+ grad.addColorStop(0,'rgba(255,237,181,.90)');grad.addColorStop(.09,'rgba(255,215,148,.52)');
+ grad.addColorStop(.38,'rgba(255,178,99,.11)');grad.addColorStop(1,'rgba(255,159,77,0)');
+ hc.fillStyle=grad;hc.fillRect(0,0,128,128);halo.hasAlpha=true;halo.update();
+ glowMat.disableLighting=true;glowMat.diffuseTexture=halo;glowMat.emissiveColor=C.White();
+ glowMat.useAlphaFromDiffuseTexture=true;glowMat.alphaMode=B.Engine.ALPHA_ADD;
+ // Yard fixtures double as navigation landmarks along the silhouette.
+ for(const [x,z] of [[-1.7,-3],[6.8,9],[-16,3]]){
+  const haloCard=B.MeshBuilder.CreatePlane('灯晕',{size:1.5},scene);
+  haloCard.position.set(x+.84,5.55,z-.16);haloCard.billboardMode=B.Mesh.BILLBOARDMODE_ALL;
+  haloCard.material=glowMat;haloCard.isPickable=false;
+  block(x,2.9,z,.10,5.8,.10,'#626c6c');
+  block(x+.42,5.76,z,.94,.09,.09,'#556263');
+  block(x+.84,5.67,z,.66,.15,.38,'#38494d');
+  block(x+.84,5.58,z,.55,.045,.32,'#ffcb86',{glow:true});
+ }
+ const yardLight=new B.SpotLight('堆场钠灯',new V(-.86,5.5,-3),new V(-.11,-1,-.58),1.8,1.5,scene);
+ yardLight.diffuse=C.FromHexString('#ffbc77');yardLight.intensity=4.5;yardLight.range=15;
  // Gantry cranes beyond the fence.
  for(const [x,z] of [[-14,30],[16,38],[-29,3]]){
   for(const offset of [-4,4]){
@@ -173,11 +195,19 @@ function boot(){
   block(x,12,z,11,1.1,1.2,'#a57654');block(x,12,z+4,.85,.85,16,'#a57654');block(x,9,z+10,.07,5,.07,'#58676a');block(x,6.4,z+10,2,.3,.3,'#62696a');
  }
  const quayEdge=14.4, deckStart=17.5, exit=new V(3,0,18.8);
- block(0,-1.04,38,110,.2,65,'#214957');
- for(let i=0;i<44;i++){
-  const x=Math.sin(i*12.73)*32,z=16+(i*7.7)%39;
-  block(x,-.925,z,1+(i%5)*.7,.01,.08,'#49737a');
+ const harbour=B.MeshBuilder.CreateGround('泊位水面',{width:110,height:65},scene);
+ harbour.position.set(0,-.94,38);
+ const water=new B.PBRMaterial('海面波纹',scene);water.albedoColor=new C(.044,.105,.12);
+ water.metallic=.44;water.roughness=.21;water.environmentIntensity=1.25;harbour.material=water;
+ const rippleSize=128, normals=new Uint8Array(rippleSize*rippleSize*4);
+ for(let y=0;y<rippleSize;y++)for(let x=0;x<rippleSize;x++){
+  const u=x*Math.PI*2/rippleSize,v=y*Math.PI*2/rippleSize;
+  const wave=Math.sin(v*9+1.8*Math.cos(u*2+v))+.6*Math.sin(v*15-2*u);
+  normals.set([128+12*Math.sin(u*3+v*9),128+36*wave,244,255],4*(y*rippleSize+x));
  }
+ water.bumpTexture=B.RawTexture.CreateRGBATexture(normals,rippleSize,rippleSize,scene,true,false);
+ water.bumpTexture.uScale=12;water.bumpTexture.vScale=9;water.bumpTexture.level=.6;
+ scene.onBeforeRenderObservable.add(()=>{water.bumpTexture.vOffset=(water.bumpTexture.vOffset+Math.min(engine.getDeltaTime(),100)*.000018)%1});
  // A low workboat alongside the quay, with a cabin on the port end.
  block(1,-.32,19,10.8,.95,3.4,'#263941');
  block(1,.16,19,10.8,.18,3.4,'#c49e68');
@@ -210,8 +240,14 @@ function boot(){
  sign('EXIT  04',-2.5,.72,17.64,2.2);sign('DOCK  04',-5,4.35,-10.1,4);sign('WAREHOUSE',-13,4.23,7.45,6);
  const reflectedColors=new Set(['#cfbda1','#34545c','#455357','#625f53','#52ff98','#ae7050']);
  const reflectedMeshes=[];
+ const shadows=new B.ShadowGenerator(touch?512:1024,sun);
+ shadows.usePoissonSampling=true;shadows.bias=.00035;shadows.normalBias=.025;shadows.setDarkness(.27);
+ sun.shadowMinZ=1;sun.shadowMaxZ=115;sun.shadowFrustumSize=62;
+ const shadowMap=shadows.getShadowMap();shadowMap.refreshRate=B.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+ asphalt.receiveShadows=true;
  for(const [mat,group] of staticGroups){
-  const mesh=B.Mesh.MergeMeshes(group,true,true);mesh.freezeWorldMatrix();
+  const mesh=B.Mesh.MergeMeshes(group,true,true);mesh.freezeWorldMatrix();mesh.receiveShadows=true;
+  if(!mat.name.endsWith('true'))shadows.addShadowCaster(mesh);
   if(reflectedColors.has(mat.name.slice(0,7)))reflectedMeshes.push(mesh);
  }
  // An irregular alpha mask keeps both reflection modes inside the same puddle.
@@ -236,6 +272,7 @@ function boot(){
  try{const saved=localStorage.getItem('fogport.reflections');if(saved==='high'||saved==='low')selector.value=saved}catch{}
  let mirror;
  function applyReflection(){
+  if(touch)engine.setHardwareScalingLevel(selector.value==='low'?1.5:1.15);
   if(selector.value==='high'){
    mirror=new B.MirrorTexture('泊位平面倒影',256,scene,false);
    mirror.mirrorPlane=new B.Plane(0,-1,0,puddle.position.y);
@@ -272,7 +309,7 @@ function boot(){
   solids.push([x-.675,x+.675,z-.5,z+.5]);
   function piece(parent,px,py,pz,w,h,d,color){
    const m=block(px,py,pz,w,h,d,color,{dynamic:true});m.parent=parent;
-   if(color==='#ce9147')m.material=finishPaint;
+   m.receiveShadows=true;if(color==='#ce9147')m.material=finishPaint;
    return m;
   }
   piece(root,0,.19,0,1.35,.35,1,'#344045');
@@ -305,20 +342,60 @@ function boot(){
  // Local first-person equipment, excluded from all world interaction rays.
  const rig=new B.TransformNode('手持装备',scene);rig.parent=camera;rig.setEnabled(false);
  rig.position.set(.155,-.145,.34);rig.rotation.y=-.065;
- function part(x,y,z,w,h,d,color){
-  const m=block(x,y,z,w,h,d,color,{dynamic:true});m.parent=rig;m.isPickable=false;
-  m.renderingGroupId=1;return m;
+ const equipmentParts=[];
+ const finishes=new Map();
+ function equipmentFinish(color,metallic=.68){
+  const key=color+metallic;if(finishes.has(key))return finishes.get(key);
+  const m=new B.PBRMaterial('装备表面 '+color,scene);
+  m.albedoColor=C.FromHexString(color);m.albedoTexture=metalGrain;
+  m.metallic=metallic;m.roughness=metallic>.5 ? .39 : .76;
+  finishes.set(key,m);return m;
  }
- part(0,0,0,.098,.085,.29,'#334145');
- part(0,.042,.035,.078,.011,.24,'#55626a');
- part(0,-.006,.19,.074,.068,.18,'#526063');
- part(0,-.007,.30,.045,.045,.11,'#26373a');
- part(.051,-.003,.036,.005,.027,.076,'#cda55c');
- for(let j=0;j<6;j++)part(0,.04,.13+j*.021,.077,.009,.009,'#263537');
- for(const x of [-.027,.027])part(x,.06,.055,.009,.046,.012,'#35464a');
- part(0,.085,.055,.064,.008,.012,'#536567');
- part(-.047,-.075,.102,.08,.075,.12,'#5c5a4e').rotation.z=-.42;
- part(.024,-.08,-.051,.093,.10,.12,'#414842').rotation.z=.22;
+ // Bevelled cross sections catch a moving rim highlight when the camera turns.
+ function part(x,y,z,w,h,d,color){
+  const r=Math.min(w,h,d)*.18,paths=[];
+  for(const [depth,inset] of [[-d/2,.85*r],[-d/2+r,0],[d/2-r,0],[d/2,.85*r]]){
+   const W=w/2-inset,H=h/2-inset,k=Math.min(r,W*.65,H*.65);
+   paths.push([[-W+k,-H],[-W,-H+k],[-W,H-k],[-W+k,H],[W-k,H],[W,H-k],[W,-H+k],[W-k,-H]].map(([a,b])=>new V(a,b,depth)));
+  }
+  paths.unshift(paths[0].map(()=>new V(0,0,-d/2)));paths.push(paths[paths.length-1].map(()=>new V(0,0,d/2)));
+  const m=B.MeshBuilder.CreateRibbon('装备构件',{pathArray:paths,closePath:true,sideOrientation:B.Mesh.DOUBLESIDE},scene);
+  m.position.set(x,y,z);m.material=equipmentFinish(color);m.parent=rig;m.isPickable=false;m.renderingGroupId=1;equipmentParts.push(m);return m;
+ }
+ function glovePad(x,y,z,w,h,d,color,tilt=0){
+  const m=B.MeshBuilder.CreateSphere('手套',{diameter:1,segments:12},scene);
+  m.parent=rig;m.position.set(x,y,z);m.scaling.set(w,h,d);m.rotation.z=tilt;
+  m.material=equipmentFinish(color,.06);m.renderingGroupId=1;m.isPickable=false;equipmentParts.push(m);
+ }
+ part(0,0,0,.098,.085,.29,'#59636a');
+ part(0,.041,.035,.078,.014,.24,'#7e8586');
+ part(0,-.006,.19,.074,.068,.18,'#656c6d');
+ part(0,-.007,.30,.045,.045,.11,'#424d50');
+ part(.051,-.003,.036,.005,.027,.076,'#d3ac62');
+ for(let j=0;j<7;j++)part(0,.035,.105+j*.023,.081,.015,.012,'#454f50');
+ for(const x of [-.028,.028])part(x,.061,.055,.011,.048,.017,'#4d585a');
+ part(0,.084,.055,.065,.012,.018,'#647074');
+ // Padded knuckles and fingers wrap the near-field grip.
+ glovePad(-.059,-.064,.11,.096,.108,.157,'#625947',-.42);
+ glovePad(.034,-.081,-.052,.105,.126,.15,'#504e40',.22);
+ for(let i=0;i<4;i++){
+  glovePad(-.042,-.024-i*.009,.153-i*.029,.083,.038,.032,'#756a53',-.35);
+  glovePad(.057,-.055-i*.009,-.007-i*.025,.049,.034,.026,'#635b4e',.25);
+ }
+ part(-.077,-.094,.086,.069,.039,.089,'#394549').rotation.z=-.48;
+ // Bake the rigid accessory pieces into two draws. Vertex tint preserves each finish.
+ for(const metal of [true,false]){
+  const pieces=equipmentParts.filter(m=>(m.material.metallic>.5)===metal);
+  for(const m of pieces){
+   m.parent=null;
+   const c=m.material.albedoColor,colors=new Float32Array(4*m.getTotalVertices());
+   for(let j=0;j<colors.length;j+=4)colors.set([c.r,c.g,c.b,1],j);
+   m.setVerticesData(B.VertexBuffer.ColorKind,colors);
+   m.material=equipmentFinish('#ffffff',metal ? .68 : .06);
+   m.material.maxSimultaneousLights=2;
+  }
+  const baked=B.Mesh.MergeMeshes(pieces,true,true);baked.parent=rig;baked.renderingGroupId=1;baked.isPickable=false;
+ }
  const flash=part(0,-.007,.375,.026,.03,.065,'#ffe49a');
  flash.material=material('#ffcd75',true);flash.setEnabled(false);
  let savings=0;try{savings=Number(localStorage.getItem('fogport.credits'))||0}catch{}
