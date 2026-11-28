@@ -8,7 +8,7 @@ function boot(){
  engine.setHardwareScalingLevel(touch?1.35:1);
  const scene=new B.Scene(engine), camera=new B.FreeCamera('视野',new V(0,1.65,-16),scene);
  camera.minZ=.07;camera.fov=1.1;
- scene.clearColor=new B.Color4(.47,.58,.61,1);scene.fogMode=B.Scene.FOGMODE_EXP2;scene.fogDensity=.020;scene.fogColor=new C(.47,.58,.61);
+ scene.clearColor=new B.Color4(.18,.26,.31,1);scene.fogMode=B.Scene.FOGMODE_EXP2;scene.fogDensity=.020;scene.fogColor=new C(.18,.26,.31);
  const sky=new B.HemisphericLight('天光',new V(-.4,1,-.3),scene);sky.intensity=.88;sky.groundColor=C.FromHexString('#786e64');
  const sun=new B.DirectionalLight('斜阳',new V(.4,-1,.4),scene);sun.diffuse=C.FromHexString('#ffdbaf');sun.intensity=.8;
  const materials=new Map(),staticGroups=new Map(), solids=[];
@@ -23,7 +23,7 @@ function boot(){
   if(!dynamic){if(!staticGroups.has(mesh.material))staticGroups.set(mesh.material,[]);staticGroups.get(mesh.material).push(mesh)}
   return mesh;
  }
- block(0,-.16,0,48,.3,48,'#576368');
+ block(0,-.16,-4.8,48,.3,38.4,'#576368');
  for(let z=-20;z<22;z+=4)block(0,.01,z,.14,.02,1.7,'#d3ad62');
  function container(x,z,color,y=0){
   block(x,y+1.5,z,5,3,8,color,{solid:y===0});
@@ -36,7 +36,7 @@ function boot(){
  }
  container(-5,-6,'#98583f');container(-5,-6,'#52767b',3);container(7,-5,'#456773');container(-9,6,'#607973');container(11,8,'#ae7050');
  for(const x of [-20,20])block(x,1.55,0,.4,3.1,42,'#53696b',{solid:true});
- block(0,1.55,-21,40,3.1,.4,'#53696b',{solid:true});block(0,1.55,21,40,3.1,.4,'#53696b',{solid:true});
+ block(0,1.55,-21,40,3.1,.4,'#53696b',{solid:true});
  // Open-front warehouse and recessed strip lighting.
  block(-13,2.1,16,11,4.2,.4,'#47565b',{solid:true});block(-18.5,2.1,12,.35,4.2,8,'#47565b',{solid:true});
  block(-13,4.25,12,11.4,.4,9,'#5a6768');block(-8,2.1,9,.3,4.2,.3,'#495659',{solid:true});
@@ -50,15 +50,42 @@ function boot(){
   }
   block(x,12,z,11,1.1,1.2,'#a57654');block(x,12,z+4,.85,.85,16,'#a57654');block(x,9,z+10,.07,5,.07,'#58676a');block(x,6.4,z+10,2,.3,.3,'#62696a');
  }
- const exit=new V(3,0,17);
- block(3,.025,17,5,.05,4,'#507f6c');for(const x of [.5,5.5])block(x,1.6,19,.25,3.2,.35,'#435953',{solid:true});
- block(3,3.3,19,5.3,.35,.4,'#65ffac',{glow:true});
+ const quayEdge=14.4, deckStart=17.5, exit=new V(3,0,18.8);
+ block(0,-1.04,38,110,.2,65,'#214957');
+ for(let i=0;i<44;i++){
+  const x=Math.sin(i*12.73)*32,z=16+(i*7.7)%39;
+  block(x,-.925,z,1+(i%5)*.7,.01,.08,'#49737a');
+ }
+ // A low workboat alongside the quay, with a cabin on the port end.
+ block(1,-.32,19,10.8,.95,3.4,'#263941');
+ block(1,.16,19,10.8,.18,3.4,'#c49e68');
+ block(-2.5,1,19,2.6,1.55,2.65,'#cfbda1',{solid:true});
+ block(-2.5,1.28,17.65,2.25,.56,.06,'#34545c');
+ block(-2.5,1.84,19,3,.17,2.95,'#455357');
+ block(-2.5,2.65,19,.12,1.6,.12,'#625f53');
+ block(-2.5,3.58,19,.6,.5,.6,'#52ff98',{glow:true});
+ for(const x of [-4,0,2,4,6])block(x,.65,20.58,.08,.88,.08,'#bdb8a5');
+ block(1,1.08,20.58,10,.08,.08,'#bdb8a5');
+ block(3,.11,15.94,2.2,.12,3.25,'#a09477').rotation.x=-.073;
+ for(const x of [1.92,4.08])block(x,.20,15.94,.10,.12,3.25,'#f2bd64').rotation.x=-.073;
+ // One reusable line mesh gives the quay light drizzle without particle textures.
+ const drops=Array.from({length:touch?56:96},(_,i)=>{
+  const x=Math.sin(i*47.1)*19,z=Math.cos(i*31.7)*20,y=(i*.79)%10;
+  return [new V(x,y,z),new V(x-.06,y+.35,z)];
+ });
+ const rain=B.MeshBuilder.CreateLineSystem('细雨',{lines:drops,updatable:true},scene);
+ rain.color=new C(.48,.60,.65);rain.alpha=.4;rain.isPickable=false;
+ scene.onBeforeRenderObservable.add(()=>{
+  const fall=Math.min(engine.getDeltaTime()/1000,.12)*7;
+  for(const [base,tip] of drops){base.y-=fall;if(base.y<0)base.y+=10;tip.y=base.y+.35}
+  B.MeshBuilder.CreateLineSystem('细雨',{lines:drops,instance:rain},scene);
+ });
  function sign(text,x,y,z,width){
   const tex=new B.DynamicTexture(text,{width:512,height:128},scene,false);tex.drawText(text,null,89,'bold 76px sans-serif','#e9dfc8','#34474a',true);
   const m=new B.StandardMaterial(text,scene);m.diffuseTexture=tex;m.emissiveColor=new C(.25,.25,.25);
   const p=B.MeshBuilder.CreatePlane(text,{width,height:width/4},scene);p.position.set(x,y,z);p.material=m;
  }
- sign('EXIT  ↗',3,2.67,18.75,4.1);sign('DOCK  07',-5,4.35,-10.1,4);sign('WAREHOUSE',-13,4.23,7.45,6);
+ sign('EXIT  04',-2.5,.72,17.64,2.2);sign('DOCK  04',-5,4.35,-10.1,4);sign('WAREHOUSE',-13,4.23,7.45,6);
  for(const group of staticGroups.values()){const mesh=B.Mesh.MergeMeshes(group,true,true);mesh.freezeWorldMatrix()}
  const crates=[[0,-12,'电芯',65],[-12,12,'电台',220],[14,0,'镜片',120]].map(([x,z,name,value])=>{
   const mesh=block(x,.57,z,1.35,1.14,1,'#ce9147',{dynamic:true,solid:true});
@@ -76,7 +103,20 @@ function boot(){
  const keys=new Set(),walk={x:0,y:0};let stick=null,look=null,lastX=0,lastY=0,firing=false;
  function bank(){ $('balance').textContent='仓库余额　'+savings }
  function clear(){keys.clear();walk.x=walk.y=0;stick=look=null;firing=false;$('pad').firstElementChild.style.transform=''}
+ // Start audio from the embark button gesture for mobile browsers.
+ let audio, motor, volume;
+ function motorVolume(level){
+  if(volume)volume.gain.setTargetAtTime(level,audio.currentTime,.15);
+ }
  function begin(){
+  if(!audio&&window.AudioContext){
+   try{
+    audio=new AudioContext();motor=audio.createOscillator();volume=audio.createGain();
+    motor.type='triangle';motor.frequency.value=67;volume.gain.value=0;
+    motor.connect(volume);volume.connect(audio.destination);motor.start();
+   }catch{volume=null}
+  }
+  audio?.resume().catch(()=>{});motorVolume(0);
   clear();active=true;hp=100;bag=0;time=105;hold=elapsed=cool=hurt=0;msgTime=0;
   camera.position.set(0,1.65,-17);camera.rotation.set(.07,0,0);
   for(const c of crates){c.taken=false;c.band.setEnabled(true);c.mesh.material=material('#ce9147')}
@@ -85,9 +125,9 @@ function boot(){
   if(!touch)canvas.requestPointerLock?.()?.catch?.(()=>{});
  }
  function finish(win){
-  active=false;clear();if(document.pointerLockElement)document.exitPointerLock();
+  active=false;motorVolume(0);clear();if(document.pointerLockElement)document.exitPointerLock();
   let note='';if(win){savings+=bag;try{localStorage.setItem('fogport.credits',savings)}catch{note='（余额仅在本页保留）'}}
-  $('title').textContent=win?'成功撤离':'行动失败';$('brief').textContent=win?'带出物资价值 '+bag+note:'本局物资遗失。';
+  $('title').textContent=win?'成功撤离':'行动失败';$('brief').textContent=win?(bag?'带出'+crates.filter(c=>c.taken).map(c=>c.name+'（'+c.value+'）').join('、')+'，合计 '+bag:'本次空载返航')+note:'本局物资遗失。';
   bank();$('start').textContent='再次入港 →';$('panel').hidden=false;$('game').hidden=true;$('hurt').style.opacity=0;
  }
  function sight(){const ray=camera.getForwardRay(55);return scene.pickWithRay(ray,m=>m.isEnabled()&&m.isPickable)}
@@ -99,13 +139,17 @@ function boot(){
   if(g&&--g.hp===0)g.body.setEnabled(false);
   $('reticle').style.background=g?'#ff7556':'#ffc582';$('reticle').style.scale='2.4';
  }
- function free(x,z){return solids.every(([a,b,c,d])=>x+.33<a||x-.33>b||z+.33<c||z-.33>d)}
+ function onDeck(x,z){return x>=-4&&x<=6&&z>=deckStart&&z<=20.35}
+ function free(x,z){
+  if(z>quayEdge && !(x>=2.08&&x<=3.92&&z<deckStart) && !onDeck(x,z))return false;
+  return solids.every(([a,b,c,d])=>x+.33<a||x-.33>b||z+.33<c||z-.33>d)}
  function update(dt){
   const pos=camera.position,yaw=camera.rotation.y;elapsed+=dt;time-=dt;cool-=dt;msgTime-=dt;hurt=Math.max(0,hurt-dt*2.6);
   const a=walk.x+Number(keys.has('KeyD'))-Number(keys.has('KeyA')),b=-walk.y+Number(keys.has('KeyW'))-Number(keys.has('KeyS'));
   const step=4.4*Math.min(dt,.1)/Math.max(1,Math.hypot(a,b));
   const x=pos.x+(a*Math.cos(yaw)+b*Math.sin(yaw))*step,z=pos.z+(b*Math.cos(yaw)-a*Math.sin(yaw))*step;
   if(free(x,pos.z))pos.x=x;if(free(pos.x,z))pos.z=z;
+  pos.y=1.65+.25*Math.max(0,Math.min(1,(pos.z-quayEdge)/(deckStart-quayEdge)));
   if(firing)shoot();if(cool<.12){$('reticle').style.scale='1';$('reticle').style.background='white'}
   for(const g of guards){if(!g.hp)continue;g.body.position.x=g.x+Math.sin(elapsed*.75)*1.3;g.cool-=dt;
    const origin=g.body.position.add(new V(0,.47,0)),delta=pos.subtract(origin),distance=delta.length();
@@ -113,10 +157,12 @@ function boot(){
     if(!obstruction?.hit){hp=Math.max(0,hp-9);hurt=1}}
   }
   if(time<=0||hp<=0)return finish(false);
-  const dist=Math.hypot(pos.x-exit.x,pos.z-exit.z);hold=dist<2?hold+dt:0;if(hold>=3)return finish(true);
+  const dist=Math.hypot(pos.x-exit.x,pos.z-exit.z);const boarded=onDeck(pos.x,pos.z);
+  if(boarded !== (hold>0))motorVolume(boarded ? .08 : 0);
+  hold=boarded?hold+dt:0;if(hold>=3)return finish(true);
   const c=target(sight());$('take').hidden=!c;
-  $('hint').textContent=hold?'正在撤离　'+(3-hold).toFixed(1)+' 秒':c?(touch?'点击搜刮':'E 搜刮')+' · '+c.name:msgTime>0?msg:'';
-  $('stats').textContent='生命 '+hp+'　背包 '+bag+'　'+Math.ceil(time)+'s';$('route').textContent='撤离点 '+Math.round(dist)+' m';
+  $('hint').textContent=hold?'船长：收到，准备离港　'+(3-hold).toFixed(1)+' 秒':c?(touch?'点击搜刮':'E 搜刮')+' · '+c.name:msgTime>0?msg:'';
+  $('stats').textContent='生命 '+hp+'　背包 '+bag+'　'+Math.ceil(time)+'s';$('route').textContent='撤离艇 '+Math.round(dist)+' m';
   $('hurt').style.opacity=hurt;
  }
  function turn(dx,dy){camera.rotation.y+=dx*.004;camera.rotation.x=Math.max(-1.3,Math.min(1.3,camera.rotation.x+dy*.004))}
@@ -133,7 +179,7 @@ function boot(){
  document.addEventListener('mousemove',e=>{if(active&&document.pointerLockElement===canvas)turn(e.movementX,e.movementY)});
  window.addEventListener('pointerup',e=>{if(look===e.pointerId)look=null});canvas.onpointercancel=()=>look=null;
  $('fire').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);firing=true;shoot()};$('fire').onlostpointercapture=()=>firing=false;
- $('take').onclick=loot;$('start').onclick=begin;
+ $('take').onpointerdown=e=>{if(e.pointerType==='touch'){e.preventDefault();loot()}};$('take').onclick=loot;$('start').onclick=begin;
  camera.position.set(-1,2,-18.5);camera.setTarget(new V(0,3,8));
  bank();$('start').textContent='进入码头 →';$('start').disabled=false;
  window.addEventListener('resize',()=>engine.resize());
