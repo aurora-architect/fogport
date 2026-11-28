@@ -6173,19 +6173,142 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
  const coat=bio?brindleMaterial():null;
  const gum=bio?material(0x653c40):null, nose=bio?material(0x2d2928):null;
  if(nose)nose.roughness=.38;
- const bodyShape=bio?houndSurface([[-.74,.95,.015,.025],[-.62,.98,.22,.24],[-.43,.98,.26,.30],[-.19,1.06,.18,.19],[.04,1.01,.22,.28],[.29,.99,.28,.39],[.48,1.04,.24,.33],[.59,1.12,.16,.20],[.65,1.16,.025,.03]]):null;
+ // Lineworld character.ts, Murat Kamci (MIT). Solid faces use outward winding.
+function buildLoft(verts, idx, ringStart, radial) {
+  const rings = ringStart.length
+  for (let ri = 0; ri < rings - 1; ri++) {
+    for (let i = 0; i < radial; i++) {
+      const a = ringStart[ri] + i
+      const b = ringStart[ri] + (i + 1) % radial
+      const c = ringStart[ri + 1] + i
+      const d = ringStart[ri + 1] + (i + 1) % radial
+      idx.push(a, b, c, b, d, c)
+    }
+  }
+}
+
+function loftY(rings, radial, rng, jitter = 0) {
+  const verts = []
+  const idx = []
+  const ringStart = []
+  rings.forEach((r, ri) => {
+    ringStart.push(verts.length / 3)
+    const endRing = ri === 0 || ri === rings.length - 1
+    for (let i = 0; i < radial; i++) {
+      const a = (i / radial) * Math.PI * 2
+      let x = (r.ox ?? 0) + Math.cos(a) * r.rx
+      let z = (r.oz ?? 0) + Math.sin(a) * r.rz
+      let y = r.y
+      if (jitter > 0 && !endRing) {
+        x += (rng() - 0.5) * jitter; y += (rng() - 0.5) * jitter; z += (rng() - 0.5) * jitter
+      }
+      verts.push(x, y, z)
+    }
+  })
+  buildLoft(verts, idx, ringStart, radial)
+  const first = rings[0], last = rings[rings.length - 1]
+  const c0 = verts.length / 3
+  verts.push(first.ox ?? 0, first.y, first.oz ?? 0)
+  for (let i = 0; i < radial; i++) idx.push(c0, ringStart[0] + (i + 1) % radial, ringStart[0] + i)
+  const cN = verts.length / 3
+  verts.push(last.ox ?? 0, last.y, last.oz ?? 0)
+  const ls = ringStart[rings.length - 1]
+  for (let i = 0; i < radial; i++) idx.push(cN, ls + i, ls + (i + 1) % radial)
+  const g = new lt.BufferGeometry()
+  g.setAttribute('position', new lt.Float32BufferAttribute(verts, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+function loftZ(rings, radial, rng, jitter = 0) {
+  const verts = []
+  const idx = []
+  const ringStart = []
+  rings.forEach((r, ri) => {
+    ringStart.push(verts.length / 3)
+    const endRing = ri === 0 || ri === rings.length - 1
+    for (let i = 0; i < radial; i++) {
+      const a = (i / radial) * Math.PI * 2
+      let x = (r.ox ?? 0) + Math.cos(a) * r.rx
+      let y = (r.oy ?? 0) + Math.sin(a) * r.ry
+      let z = r.z
+      if (jitter > 0 && !endRing) {
+        x += (rng() - 0.5) * jitter; y += (rng() - 0.5) * jitter; z += (rng() - 0.5) * jitter
+      }
+      verts.push(x, y, z)
+    }
+  })
+  buildLoft(verts, idx, ringStart, radial)
+  const first = rings[0], last = rings[rings.length - 1]
+  const c0 = verts.length / 3
+  verts.push(first.ox ?? 0, first.oy ?? 0, first.z)
+  for (let i = 0; i < radial; i++) idx.push(c0, ringStart[0] + (i + 1) % radial, ringStart[0] + i)
+  const cN = verts.length / 3
+  verts.push(last.ox ?? 0, last.oy ?? 0, last.z)
+  const ls = ringStart[rings.length - 1]
+  for (let i = 0; i < radial; i++) idx.push(cN, ls + i, ls + (i + 1) % radial)
+  const g = new lt.BufferGeometry()
+  g.setAttribute('position', new lt.Float32BufferAttribute(verts, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+ const shapeRandom=il(7);
+ function furUV(geometry,vertical){
+  const positions=geometry.attributes.position,uv=[];
+  geometry.computeBoundingBox();
+  const box=geometry.boundingBox;
+  for(let i=0;i<positions.count;i++){
+   const y=positions.getY(i),z=positions.getZ(i);
+   const height=(y-box.min.y)/(box.max.y-box.min.y);
+   const length=(z-box.min.z)/(box.max.z-box.min.z);
+   uv.push(vertical?height:length,vertical?.25+.4*length:.08+.42*height);
+  }
+  geometry.setAttribute('uv',new lt.Float32BufferAttribute(uv,2));
+  return geometry;
+ }
+ const bodyShape=bio?furUV(loftZ([
+      { z: -0.44, rx: 0.058, ry: 0.072, oy: 0.03 },
+      { z: -0.34, rx: 0.092, ry: 0.104, oy: 0.02 },
+      { z: -0.18, rx: 0.078, ry: 0.092, oy: 0.03 },
+      { z: -0.02, rx: 0.108, ry: 0.132, oy: 0.00 },
+      { z: 0.12, rx: 0.122, ry: 0.152, oy: -0.015 },
+      { z: 0.24, rx: 0.102, ry: 0.125, oy: 0.00 },
+    ],16,shapeRandom,.003)
+  .scale(2.32,2.4,1.95).translate(0,1.035,.10),false):null;
  const skull=bio?houndSurface([[.56,1.31,.02,.04],[.65,1.33,.18,.16],[.78,1.33,.213,.184],[.87,1.32,.19,.143],[.96,1.324,.144,.09],[1.1,1.315,.115,.072],[1.21,1.31,.089,.06],[1.23,1.31,.025,.035]]):null;
- // Z in each section becomes leg height after rotating the continuous limb upright.
+ // Port of mkLeg: combine the original three lofts and paw into a single mesh
+ // per leg. The planted-sole solver drives the combined geometry.
  function houndLeg(front){
-  const hip=front?1.05:.99;
-  const profile=[
-   [-hip+.015,.115,.048,.08],[-hip+.05,.10,.078,.123],[-hip+.115,.062,.066,.098],
-   [-hip+.18,.022,.044,.061],[-.75,front?.005:-.12,.052,.069],[-.64,front?.003:-.083,.058,.083],
-   [-.40,front?-.04:.16,.072,.089],[-.32,front?-.032:.13,front?.084:.104,.122],
-   [-.15,front?-.014:.065,front?.096:.13,front?.12:.164],[.04,0,front?.105:.14,front?.13:.17],
-   [.19,-.025,.051,.068],[.23,-.03,.008,.012]
-  ];
-  return houndSurface(profile.map(([y,z,w,d])=>[y,-z,w,d])).rotateX(-Math.PI/2);
+  const upperLen=front?.17:.18,lowerLen=.16,pastLen=front?.08:.10;
+  const upper=loftY([
+   {y:.03,rx:front?.042:.054,rz:front?.044:.062},
+   {y:-upperLen*.5,rx:front?.034:.040,rz:front?.035:.046},
+   {y:-upperLen,rx:.026,rz:.027}
+  ],12,shapeRandom,.001);
+  const lower=loftY([
+   {y:.015,rx:.024,rz:.025},{y:-lowerLen*.55,rx:.020,rz:.021},{y:-lowerLen,rx:.015,rz:.016}
+  ],12,shapeRandom,.001).translate(0,-upperLen,0);
+  const ankle=loftY([
+   {y:.01,rx:.014,rz:.015},{y:-pastLen,rx:.013,rz:.014}
+  ],10,shapeRandom,.001).translate(0,-upperLen-lowerLen,0);
+  const paw=new lt.IcosahedronGeometry(.032,1);
+  paw.scale(.9,.55,1.5).translate(0,-upperLen-lowerLen-pastLen,.02);
+  const hip=front?1.05:.99,scaleY=(hip-.015)/(upperLen+lowerLen+pastLen+.0176);
+  const parts=[upper,lower,ankle,paw].map(piece=>{
+   piece.scale(2.55,scaleY,2.55);
+   const positions=piece.attributes.position;
+   for(let i=0;i<positions.count;i++){
+    const t=Math.max(0,Math.min(1,-positions.getY(i)/hip));
+    const bend=(front?-.035:.115)*Math.sin(2*Math.PI*t)+.064*t*t;
+    positions.setZ(i,positions.getZ(i)+bend);
+   }
+   piece.computeVertexNormals();furUV(piece,true);
+   return piece.index?piece.toNonIndexed():piece;
+  });
+  return sa(parts,false);
  }
  const legs=bio?[houndLeg(false),houndLeg(true)]:null;
  const mandible=bio?houndSurface([[-.05,.035,.04,.035],[.04,.032,.157,.068],[.15,.002,.157,.055],[.27,-.012,.133,.048],[.39,-.004,.097,.037],[.47,.008,.062,.027],[.49,.011,.013,.012]]):null;

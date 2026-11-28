@@ -8,3 +8,5 @@
 裂口兽的巡逻、疾驰相位和支撑期比例改编自 Murat Kamci 的 Lineworld。足掌落地锁定与肩背补偿适配了本游戏的猎犬网格。MIT 许可全文已随代码内嵌。
 
 - [Lineworld 步态源码](https://github.com/muratkamci/Lineworld/blob/2c0334295c2330e725087c0b21e19d7997a91e08/src/character.ts)
+
+裂口兽的实体模型现也使用上述提交的 `buildLoft`、`loftY`、`loftZ`、躯干截面与 `mkLeg` 四肢和脚掌构造。移植时调整了三角形绕序、法线、毛皮 UV、比例与步态骨架连接。原作者为 Murat Kamci，适用 MIT 许可。
