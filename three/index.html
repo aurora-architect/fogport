@@ -6890,8 +6890,11 @@ function createLooseCase(game){
  }
  function update(dt){
   if(!box)return;
-  const p=game.player,dx=pos.x-p.pos.x,dz=pos.z-p.pos.z,d=Math.hypot(dx,dz);
-  if(d>.001 && d<half*Math.SQRT2+Pi.radius+.05 && p.pos.y<pos.y+height-.04 && p.pos.y+1>pos.y){
+  const p=game.player;
+  const dx=Zn(p.pos.x,box.min.x,box.max.x)-p.pos.x;
+  const dz=Zn(p.pos.z,box.min.z,box.max.z)-p.pos.z;
+  const d=Math.hypot(dx,dz);
+  if(d>.001 && d<=Pi.radius+.001 && p.pos.y<pos.y+height-.04 && p.pos.y+1>pos.y){
    const move=game.input.move,c=Math.cos(p.yaw),s=Math.sin(p.yaw);
    const toward=((move.x*c-move.y*s)*dx+(-move.x*s-move.y*c)*dz)/d;
    if(toward>0){
