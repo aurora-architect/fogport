@@ -6270,6 +6270,64 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
   }
   return {root,torso,limbs,jaw,tail};
  }
+ /* Lineworld license
+MIT License
+
+Copyright (c) 2026 Murat Kamci
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ */
+ // Footfall timing adapted from Murat Kamci's Lineworld (MIT; notice below).
+ const walkOffsets=[0,.25,.5,.75],runOffsets=[.12,.5,0,.62];
+ const restFoot=new lt.Vector3(),desiredFoot=new lt.Vector3(),hipPoint=new lt.Vector3(),parentInverse=new lt.Matrix4();
+ function animateHound(e,dt,travel){
+  const {root,torso,limbs}=e.rig,g=e.gait;
+  const speed=travel/dt,smooth=1-Math.exp(-9*dt);
+  g.motion+=((travel>0?1:0)-g.motion)*smooth;
+  g.run+=(Math.min(1,Math.max(0,(speed-.95)/2.45))-g.run)*smooth;
+  const stride=.85+.9*g.run,duty=.62-.24*g.run;
+  g.cycle=(g.cycle+travel/stride+(travel===0?dt*.85:0))%1;
+  const phase=g.cycle*2*Math.PI;
+  torso.position.y=(.016*Math.cos(2*phase)+.048*g.run*Math.sin(phase))*g.motion;
+  torso.rotation.x=.055*g.run*g.motion*Math.cos(phase);
+  torso.updateWorldMatrix(true,false);parentInverse.copy(torso.matrixWorld).invert();
+  for(let k=0;k<4;k++){
+   const limb=limbs[k],foot=g.feet[k],hip=limb.position;
+   const t=(g.cycle+walkOffsets[k]+(runOffsets[k]-walkOffsets[k])*g.run)%1;
+   const grounded=t<duty,u=grounded?t/duty:(t-duty)/(1-duty);
+   const sweep=grounded?1-2*u:2*u*u*(3-2*u)-1;
+   const lift=grounded?0:Math.sin(Math.PI*u)*(.12+.115*g.run);
+   // Solve the actual sole of the existing mesh, including its forward toe offset.
+   desiredFoot.set(hip.x,.015+lift*g.motion,hip.z+.115+sweep*stride*duty*.5*g.motion);
+   root.localToWorld(desiredFoot);
+   if(grounded){
+    if(!foot.planted||foot.anchor.distanceToSquared(desiredFoot)>.45)foot.anchor.copy(desiredFoot);
+    desiredFoot.copy(foot.anchor);
+   }
+   foot.planted=grounded;
+   hipPoint.copy(desiredFoot).applyMatrix4(parentInverse).sub(hip);
+   const length=hipPoint.length();
+   limb.scale.y=Math.sqrt(Math.max(.01,length*length-.115*.115))/(hip.y-.015);
+   restFoot.set(0,-(hip.y-.015)*limb.scale.y,.115).normalize();
+   limb.quaternion.setFromUnitVectors(restFoot,hipPoint.normalize());
+  }
+ }
  function spawn(kind,point,options={}){
   const rig=model(),pos=rig.root.position;pos.copy(nav.isWalkable(point.x,point.z)?point:nav.randomPoint(point,3));pos.y=game.physics.groundHeight(pos.x,pos.z,pos.y+1);
   game.scene.add(rig.root);
@@ -6280,6 +6338,7 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
     if(this.hp>0)return false;
     this.alive=false;this.fall=0;game.events.emit('enemy:killed',{enemy:this,pos,type});return true;
    }};
+  if(bio)e.gait={cycle:game.rng(),motion:0,run:0,feet:rig.limbs.map(()=>({anchor:new lt.Vector3(),planted:false}))};
   list.push(e);game.events.emit('enemy:spawn',{enemy:e});return e;
  }
  function alert(pos,radius=40){
@@ -6311,11 +6370,12 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
    while(e.path.length&&Math.hypot(e.path[0].x-e.pos.x,e.path[0].z-e.pos.z)<.3)e.path.shift();
    const target=e.path[0],reach=bio?1.55:1.8;
    const moving=target&&(!e.aware||dist>reach*.86);
+   let travel=0;
    if(moving){
     const dx=target.x-e.pos.x,dz=target.z-e.pos.z,len=Math.hypot(dx,dz)||1;
     const step=Math.min(len,dt*(e.aware?(bio?3.4:2.1):.95));
     const x=e.pos.x+step*dx/len,z=e.pos.z+step*dz/len;
-    if(nav.isWalkable(x,z)){e.pos.set(x,game.physics.groundHeight(x,z,e.pos.y+1),z);root.rotation.y=Math.atan2(dx,dz)}
+    if(nav.isWalkable(x,z)){travel=step;e.pos.set(x,game.physics.groundHeight(x,z,e.pos.y+1),z);root.rotation.y=Math.atan2(dx,dz)}
    }
    if(e.aware&&player.alive&&dist<reach&&e.cool<=0){
     const sensor=e.pos.clone();sensor.y+=1;
@@ -6323,18 +6383,14 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
      player.damage(bio?9:7,e.pos);e.cool=bio?1.55:1.2}
    }
    e.phase+=dt*(moving?(bio?10:7):2);
-   torso.position.y=Math.abs(Math.sin(e.phase))*(moving?.045:.012);
    if(bio){
+    animateHound(e,dt,travel);
     const bite=Math.max(0,1-Math.abs(e.cool-1.43)/.16);
     e.rig.jaw.rotation.x=.18+(e.aware?.14:0)+.06*Math.sin(e.phase)+.48*bite;
     e.rig.tail.rotation.y=.18*Math.sin(e.phase*.55);
-   }
-   for(let k=0;k<4;k++){
-    const front=k%2===1;
-    const offset=bio&&e.aware?(front?2.8:0)+(k>1?.55:0):(k===1||k===2?Math.PI:0);
-    const step=Math.sin(e.phase+offset);
-    limbs[k].rotation.x=step*(moving?.48:bio?0:.045);
-    if(bio)limbs[k].position.y=(front?1.05:.99)+(moving?.08*Math.max(0,Math.cos(e.phase+offset)):0);
+   }else{
+    torso.position.y=Math.abs(Math.sin(e.phase))*(moving?.045:.012);
+    for(let k=0;k<4;k++)limbs[k].rotation.x=Math.sin(e.phase+(k===1||k===2?Math.PI:0))*(moving?.48:.045);
    }
   }
  }

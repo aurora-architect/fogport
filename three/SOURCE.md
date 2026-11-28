@@ -5,3 +5,6 @@
 - [中文版本固定提交](https://github.com/odin1024/jimao/tree/d1609a299c1f3badb17635345110b35ae5ba0056)
 - [中文仓库许可证](LICENSE)
 - [Saltline 浏览器版本](https://github.com/realcodebear/saltline-fable-5.2)
+裂口兽的巡逻、疾驰相位和支撑期比例改编自 Murat Kamci 的 Lineworld。足掌落地锁定与肩背补偿适配了本游戏的猎犬网格。MIT 许可全文已随代码内嵌。
+
+- [Lineworld 步态源码](https://github.com/muratkamci/Lineworld/blob/2c0334295c2330e725087c0b21e19d7997a91e08/src/character.ts)
