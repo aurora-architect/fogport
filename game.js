@@ -143,6 +143,18 @@ function boot(){
   side.normalize();V.CrossToRef(side,axis,face);
   B.Quaternion.RotationQuaternionFromAxisToRef(side,axis,face,haze.rotationQuaternion);
  });
+ // A single particle batch, confined to the amber shaft near the fixture.
+ const dustSprite=new B.DynamicTexture('尘粒',32,scene,false);
+ const dc=dustSprite.getContext(), glow=dc.createRadialGradient(16,16,0,16,16,16);
+ glow.addColorStop(0,'rgba(255,238,203,.88)');glow.addColorStop(1,'rgba(255,228,181,0)');
+ dc.fillStyle=glow;dc.fillRect(0,0,32,32);dustSprite.hasAlpha=true;dustSprite.update();
+ const dust=new B.ParticleSystem('灯下浮尘',touch?20:42,scene);
+ dust.particleTexture=dustSprite;dust.emitter=fixture.add(axis.scale(-.55));
+ dust.minEmitBox=new V(-.19,-.04,-.15);dust.maxEmitBox=new V(.19,.04,.15);
+ dust.direction1=axis.scale(-.5).add(new V(-.10,0,-.07));dust.direction2=axis.scale(-.5).add(new V(.10,0,.07));
+ dust.minLifeTime=3;dust.maxLifeTime=5;dust.minSize=.012;dust.maxSize=.032;
+ dust.emitRate=touch?4:8;dust.color1=new B.Color4(1,.83,.57,.6);dust.color2=new B.Color4(.9,.69,.45,.4);
+ dust.colorDead=new B.Color4(.5,.4,.25,0);dust.start();
  // Warehouse shelving leaves a clear approach to the radio crate.
  for(const x of [-17,-14.6])for(const z of [13,14.1])
   block(x,1.2,z,.12,2.4,.12,'#586469',{solid:true});
@@ -243,16 +255,46 @@ function boot(){
   patch.position.set(x,-.007,z);patch.material=shade;patch.isPickable=false;
  }
  for(const [x,z] of [[-5,-6],[7,-5],[-9,6],[11,8]])contact(x,z,9,12);
- const crates=[[0,-12,'电芯',65],[-12,12,'电台',220],[14,0,'镜片',120]].map(([x,z,name,value])=>{
-  const mesh=block(x,.57,z,1.35,1.14,1,'#ce9147',{dynamic:true,solid:true});
-  const band=block(0,.26,0,1.39,.14,1.04,'#ffd284',{dynamic:true});band.parent=mesh;
-  contact(x,z,2.5,2.1);
-  for(const dx of [-.55,.55]){
-   const strap=block(dx,0,0,.065,1.16,1.02,'#435053',{dynamic:true});
-   strap.parent=mesh;strap.isPickable=false;
+ // Shared chipped enamel texture; labels identify the actual contents at close range.
+ const enamel=new B.DynamicTexture('货箱烤漆',256,scene,true);
+ const ec=enamel.getContext(), coat=ec.createImageData(256,256);
+ for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+  const edge=Math.min(x,255-x,y,255-y), grain=hash(x,y);
+  const chip=edge<2+6*noise(x*.16,y*.16)&&grain>.24;
+  const tone=grain*14+noise(x*.08,y*.06)*25;
+  coat.data.set(chip?[101+tone,104+tone,97+tone,255]:[154+tone,103+tone*.8,43+tone*.55,255],4*(256*y+x));
+ }
+ ec.putImageData(coat,0,0);enamel.update();
+ const finishPaint=new B.StandardMaterial('磨损琥珀漆',scene);
+ finishPaint.diffuseTexture=enamel;finishPaint.specularColor=new C(.22,.20,.17);
+ const crates=[[0,-12,'电芯',65],[-12,12,'电台',220],[14,0,'镜片',120]].map(([x,z,name,value],index)=>{
+  const root=new B.TransformNode('物资箱 '+name,scene);root.position.set(x,0,z);
+  solids.push([x-.675,x+.675,z-.5,z+.5]);
+  function piece(parent,px,py,pz,w,h,d,color){
+   const m=block(px,py,pz,w,h,d,color,{dynamic:true});m.parent=parent;
+   if(color==='#ce9147')m.material=finishPaint;
+   return m;
   }
-  const seal=block(0,.16,-.515,.38,.14,.025,'#ece0bb',{dynamic:true});seal.parent=mesh;seal.isPickable=false;
-  return{mesh,band,name,value,taken:false};
+  piece(root,0,.19,0,1.35,.35,1,'#344045');
+  for(const dz of [-.46,.46])piece(root,0,.59,dz,1.35,.83,.08,'#ce9147');
+  for(const dx of [-.63,.63])piece(root,dx,.59,0,.09,.83,.88,'#ce9147');
+  const hinge=new B.TransformNode('箱盖铰链 '+name,scene);hinge.parent=root;hinge.position.set(0,1,.48);
+  piece(hinge,0,.057,-.48,1.38,.114,1.02,'#ce9147');
+  piece(hinge,0,-.01,-.48,1.20,.018,.83,'#495251');
+  for(const dx of [-.55,.55]){
+   piece(hinge,dx,.119,-.48,.069,.016,1.02,'#566365');
+   piece(root,dx,.86,-.513,.10,.23,.043,'#566365');
+   piece(root,dx,.89,-.54,.064,.043,.025,'#b5b3a6');
+  }
+  const tagTex=new B.DynamicTexture('箱签 '+name,{width:256,height:96},scene,true);
+  const pen=tagTex.getContext();pen.fillStyle='#e3d5ae';pen.fillRect(0,0,256,96);
+  pen.fillStyle='#283336';pen.font='bold 36px sans-serif';pen.fillText(name,10,43);
+  pen.font='18px monospace';pen.fillText('FG-04 / 00'+(index+1),10,77);
+  for(let k=0;k<15;k++)pen.fillRect(175+k*4,16,1+hash(k,3)*2,60);
+  tagTex.update();const tag=B.MeshBuilder.CreatePlane('货物标签',{width:.53,height:.20},scene);
+  tag.parent=root;tag.position.set(0,.66,-.506);
+  const label=new B.StandardMaterial('纸签 '+name,scene);label.diffuseTexture=tagTex;tag.material=label;
+  contact(x,z,2.5,2.1);return{root,hinge,name,value,taken:false};
  });
  const guards=[[4,5],[-13,5]].map(([x,z])=>{
   const body=block(x,.93,z,.85,1.35,.64,'#505952',{dynamic:true});
@@ -300,7 +342,7 @@ function boot(){
   audio?.resume().catch(()=>{});motorVolume(0);
   clear();rig.setEnabled(true);flash.setEnabled(false);active=true;hp=100;bag=0;time=105;hold=elapsed=cool=hurt=0;msgTime=0;
   camera.position.set(0,1.65,-17);camera.rotation.set(.07,0,0);
-  for(const c of crates){c.taken=false;c.band.setEnabled(true);c.mesh.material=material('#ce9147')}
+  for(const c of crates){c.taken=false;c.hinge.rotation.x=0}
   for(const g of guards){g.body.setEnabled(true);g.hp=3;g.cool=1.25}
   $('panel').hidden=true;$('game').hidden=false;
   if(!touch)canvas.requestPointerLock?.()?.catch?.(()=>{});
@@ -312,8 +354,8 @@ function boot(){
   bank();$('start').textContent='再次入港 →';$('panel').hidden=false;$('game').hidden=true;$('hurt').style.opacity=0;
  }
  function sight(){const ray=camera.getForwardRay(55);return scene.pickWithRay(ray,m=>m.isEnabled()&&m.isPickable)}
- function target(hit){return hit?.hit&&hit.distance<3.4&&crates.find(c=>!c.taken&&(hit.pickedMesh===c.mesh||hit.pickedMesh===c.band))}
- function loot(){if(!active)return;const c=target(sight());if(!c)return;c.taken=true;c.band.setEnabled(false);c.mesh.material=material('#646b63');bag+=c.value;msg='获得'+c.name+'　+'+c.value;msgTime=2}
+ function target(hit){return hit?.hit&&hit.distance<3.4&&crates.find(c=>!c.taken&&hit.pickedMesh.isDescendantOf(c.root))}
+ function loot(){if(!active)return;const c=target(sight());if(!c)return;c.taken=true;bag+=c.value;msg='获得'+c.name+'　+'+c.value;msgTime=2}
  function shoot(){
   if(!active||cool>0)return;cool=.22;const hit=sight();
   const g=guards.find(g=>g.hp>0&&[g.body,g.head,g.visor].includes(hit?.pickedMesh));
@@ -346,6 +388,7 @@ function boot(){
   const dist=Math.hypot(pos.x-exit.x,pos.z-exit.z);const boarded=onDeck(pos.x,pos.z);
   if(boarded !== (hold>0))motorVolume(boarded ? .08 : 0);
   hold=boarded?hold+dt:0;if(hold>=3)return finish(true);
+  for(const box of crates)if(box.taken)box.hinge.rotation.x=Math.min(1.84,box.hinge.rotation.x+dt*4.8);
   const c=target(sight());$('take').hidden=!c;
   $('hint').textContent=hold?'船长：收到，准备离港　'+(3-hold).toFixed(1)+' 秒':c?(touch?'点击搜刮':'E 搜刮')+' · '+c.name:msgTime>0?msg:'';
   $('stats').textContent='生命 '+hp+'　背包 '+bag+'　'+Math.ceil(time)+'s';$('route').textContent='撤离艇 '+Math.round(dist)+' m';
