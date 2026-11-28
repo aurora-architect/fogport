@@ -6188,6 +6188,8 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
   return houndSurface(profile.map(([y,z,w,d])=>[y,-z,w,d])).rotateX(-Math.PI/2);
  }
  const legs=bio?[houndLeg(false),houndLeg(true)]:null;
+ const mandible=bio?houndSurface([[-.05,.035,.04,.035],[.04,.032,.157,.068],[.15,.002,.157,.055],[.27,-.012,.133,.048],[.39,-.004,.097,.037],[.47,.008,.062,.027],[.49,.011,.013,.012]]):null;
+ const tongue=bio?material(0x995f60):null;
  const headBatches=new Map();
  // Bake rigid facial details once, keeping the moving jaw and weak-point meshes separate.
  function batchFace(parent,key){
@@ -6225,10 +6227,11 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
    part(torso,skull,coat,0,0,0,1,1,1,true);
    part(torso,sphere,nose,0,1.32,1.22,.19,.12,.12,true);
    jaw=new lt.Group();jaw.position.set(0,1.24,.72);torso.add(jaw);
-   part(jaw,sphere,dark,0,-.015,.25,.26,.12,.55,true);
-   part(jaw,sphere,gum,0,.037,.25,.215,.046,.46,true);
+   part(jaw,mandible,coat,0,0,0,1,1,1,true);
+   part(jaw,sphere,gum,0,.027,.235,.225,.043,.46,true);
+   part(jaw,sphere,tongue,0,.052,.23,.142,.038,.37,true);
    for(const side of [-1,1]){
-    const cheek=part(torso,sphere,gum,side*.176,1.27,.82,.027,.031,.21,true);
+    const cheek=part(torso,sphere,gum,side*.176,1.272,.82,.021,.015,.23,true);
     cheek.rotation.x=.19;cheek.rotation.y=-side*.30;
     const socket=part(torso,sphere,dark,side*.184,1.367,.85,.067,.065,.113,true);
     socket.rotation.x=-.18;
@@ -6240,7 +6243,8 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
      part(torso,fang,trim,side*(.131-.01*j),1.244,.93+.045*j,.035,.055+j*.007,.033,true).rotation.z=Math.PI;
     }
     part(torso,fang,trim,side*.095,1.23,1.10,.053,.12,.05,true).rotation.z=Math.PI;
-    part(jaw,fang,trim,side*.09,.044,.32,.049,.08,.049,true);
+    part(jaw,fang,trim,side*.08,.055,.394,.042,.083,.041,true);
+    for(let j=0;j<3;j++)part(jaw,fang,trim,side*(.111-.006*j),.047,.17+.052*j,.031,.042,.031,true);
    }
    batchFace(torso,"skull");batchFace(jaw,"jaw");
    tail=new lt.Group();tail.position.set(0,1.04,-.63);torso.add(tail);
@@ -6338,6 +6342,7 @@ SOFTWARE.
     if(this.hp>0)return false;
     this.alive=false;this.fall=0;game.events.emit('enemy:killed',{enemy:this,pos,type});return true;
    }};
+  e.biteWindup=0;
   if(bio)e.gait={cycle:game.rng(),motion:0,run:0,feet:rig.limbs.map(()=>({anchor:new lt.Vector3(),planted:false}))};
   list.push(e);game.events.emit('enemy:spawn',{enemy:e});return e;
  }
@@ -6377,16 +6382,26 @@ SOFTWARE.
     const x=e.pos.x+step*dx/len,z=e.pos.z+step*dz/len;
     if(nav.isWalkable(x,z)){travel=step;e.pos.set(x,game.physics.groundHeight(x,z,e.pos.y+1),z);root.rotation.y=Math.atan2(dx,dz)}
    }
-   if(e.aware&&player.alive&&dist<reach&&e.cool<=0){
+   if(e.biteWindup>0){
+    e.biteWindup=Math.max(0,e.biteWindup-dt);
+    if(e.biteWindup===0&&player.alive&&dist<reach){
+     const eye=e.pos.clone();eye.y+=1;
+     if(game.physics.lineOfSight(eye,player.eye))player.damage(9,e.pos);
+    }
+   }else if(e.aware&&player.alive&&dist<reach&&e.cool<=0){
     const sensor=e.pos.clone();sensor.y+=1;
-    if(game.physics.lineOfSight(sensor,player.eye)){root.rotation.y=Math.atan2(player.pos.x-e.pos.x,player.pos.z-e.pos.z);
-     player.damage(bio?9:7,e.pos);e.cool=bio?1.55:1.2}
+    if(game.physics.lineOfSight(sensor,player.eye)){
+     root.rotation.y=Math.atan2(player.pos.x-e.pos.x,player.pos.z-e.pos.z);
+     if(bio){e.biteWindup=.28;e.cool=1.55}
+     else{player.damage(7,e.pos);e.cool=1.2}
+    }
    }
    e.phase+=dt*(moving?(bio?10:7):2);
    if(bio){
     animateHound(e,dt,travel);
-    const bite=Math.max(0,1-Math.abs(e.cool-1.43)/.16);
-    e.rig.jaw.rotation.x=.18+(e.aware?.14:0)+.06*Math.sin(e.phase)+.48*bite;
+    // Open during the approach, then snap shut at contact.
+    const open=e.biteWindup>0?Math.min(1,(.28-e.biteWindup)/.12,e.biteWindup/.075):0;
+    e.rig.jaw.rotation.x=.008+.006*Math.sin(e.phase)+.74*open;
     e.rig.tail.rotation.y=.18*Math.sin(e.phase*.55);
    }else{
     torso.position.y=Math.abs(Math.sin(e.phase))*(moving?.045:.012);
