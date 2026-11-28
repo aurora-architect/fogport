@@ -6217,6 +6217,7 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
    mesh.userData.weak=weak;parent.add(mesh);return mesh;
   }
   let jaw,tail;
+  const ears=[];
   function link(parent,mat,x,y,z,endY,endZ,width,depth){
    const bone=part(parent,sphere,mat,x,(y+endY)/2,(z+endZ)/2,width,Math.hypot(endY-y,endZ-z)*1.14,depth);
    bone.rotation.x=Math.atan2(endZ-z,endY-y);
@@ -6236,8 +6237,10 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
     const socket=part(torso,sphere,dark,side*.184,1.367,.85,.067,.065,.113,true);
     socket.rotation.x=-.18;
     part(torso,sphere,light,side*.209,1.372,.86,.029,.034,.062,true);
-    const ear=part(torso,sphere,dark,side*.175,1.34,.64,.115,.32,.18,true);
-    ear.rotation.x=.48;ear.rotation.z=side*.25;
+    const ear=new lt.Group();
+    ear.position.set(side*.15,1.455,.70);ear.rotation.set(.48,0,side*.25);
+    torso.add(ear);ears.push(ear);
+    part(ear,sphere,dark,0,-.13,0,.115,.32,.18,true);
     part(torso,sphere,nose,side*.222,1.372,.862,.008,.026,.021,true);
     for(let j=0;j<3;j++){
      part(torso,fang,trim,side*(.131-.01*j),1.244,.93+.045*j,.035,.055+j*.007,.033,true).rotation.z=Math.PI;
@@ -6272,7 +6275,7 @@ vObjP = position; vONrm = normal; vWNrm = normalize(mat3(modelMatrix) * normal);
    part(pivot,sphere,dark,0,-len*.75,.035,.16,len*.52,.19);
    part(pivot,box,dark,0,-len+.045,.09,.15,.095,.21);
   }
-  return {root,torso,limbs,jaw,tail};
+  return {root,torso,limbs,jaw,tail,ears};
  }
  /* Lineworld license
 MIT License
@@ -6308,8 +6311,12 @@ SOFTWARE.
   const stride=.85+.9*g.run,duty=.62-.24*g.run;
   g.cycle=(g.cycle+travel/stride+(travel===0?dt*.85:0))%1;
   const phase=g.cycle*2*Math.PI;
-  torso.position.y=(.016*Math.cos(2*phase)+.048*g.run*Math.sin(phase))*g.motion;
-  torso.rotation.x=.055*g.run*g.motion*Math.cos(phase);
+  const brace=e.biteWindup>0?Math.sin(Math.PI*Math.min(1,(.28-e.biteWindup)/.28)):0;
+  // Keep the sole solver downstream of the body pose so planted feet stay put.
+  for(const ear of e.rig.ears)ear.rotation.x=.48+.85*brace;
+  torso.position.z=-.09*brace;
+  torso.position.y=-.10*brace+(.016*Math.cos(2*phase)+.048*g.run*Math.sin(phase))*g.motion;
+  torso.rotation.x=.14*brace+.055*g.run*g.motion*Math.cos(phase);
   torso.updateWorldMatrix(true,false);parentInverse.copy(torso.matrixWorld).invert();
   for(let k=0;k<4;k++){
    const limb=limbs[k],foot=g.feet[k],hip=limb.position;
